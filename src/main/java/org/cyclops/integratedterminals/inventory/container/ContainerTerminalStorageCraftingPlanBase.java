@@ -1,5 +1,6 @@
 package org.cyclops.integratedterminals.inventory.container;
 
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
@@ -30,14 +31,21 @@ public abstract class ContainerTerminalStorageCraftingPlanBase<L> extends Invent
     public static final String BUTTON_START = "start";
     private static final ExecutorService WORKER_POOL = Executors.newFixedThreadPool(GeneralConfig.craftingPlannerThreads);
 
-    private final CraftingOptionGuiData craftingOptionGuiData;
+    private static final String NBT_AMOUNT = "amount";
+    private static final String NBT_REQUEST = "request";
+
+    private volatile CraftingOptionGuiData craftingOptionGuiData;
     private final int craftingPlanNotifierId;
     private final int craftingPlanFlatNotifierId;
     private final int notifyOnCompletionValueId;
+    private final int amountRequestValueId;
+    private final int amountAnsweredValueId;
     private final Level world;
 
     private boolean calculatedCraftingPlan;
     private ITerminalCraftingPlan craftingPlan;
+    // The number of the last request for a plan with another amount, to recognize answers that came too late.
+    private volatile int amountRequest;
 
     public ContainerTerminalStorageCraftingPlanBase(@Nullable MenuType<?> type, int id, Inventory playerInventory,
                                                     CraftingOptionGuiData craftingOptionGuiData) {
@@ -47,6 +55,8 @@ public abstract class ContainerTerminalStorageCraftingPlanBase<L> extends Invent
         this.craftingPlanNotifierId = getNextValueId();
         this.craftingPlanFlatNotifierId = getNextValueId();
         this.notifyOnCompletionValueId = getNextValueId();
+        this.amountRequestValueId = getNextValueId();
+        this.amountAnsweredValueId = getNextValueId();
         this.world = playerInventory.player.level();
 
         putButtonAction(BUTTON_START, (buttonId, container) -> startCraftingJob());
@@ -89,6 +99,51 @@ public abstract class ContainerTerminalStorageCraftingPlanBase<L> extends Invent
         }
     }
 
+    @Override
+    public void onUpdate(int valueId, CompoundTag value) {
+        super.onUpdate(valueId, value);
+        if (valueId == this.amountRequestValueId && !player.level().isClientSide()) {
+            onAmountRequested(value.getInt(NBT_AMOUNT), value.getInt(NBT_REQUEST));
+        }
+    }
+
+    /**
+     * Ask the server for a crafting plan for another amount.
+     * The current plan remains shown until the new plan arrives, see {@link #isAmountAnswered()}.
+     * @param amount The new amount, at least one.
+     */
+    public void requestAmount(int amount) {
+        amount = Math.max(1, amount);
+        if (amount != this.craftingOptionGuiData.getAmount()) {
+            this.craftingOptionGuiData = this.craftingOptionGuiData.copyWithAmount(amount);
+            CompoundTag tag = new CompoundTag();
+            tag.putInt(NBT_AMOUNT, amount);
+            tag.putInt(NBT_REQUEST, ++this.amountRequest);
+            setValue(this.amountRequestValueId, tag);
+        }
+    }
+
+    /**
+     * @return If the plan that the server last sent is the plan for the amount that was last requested.
+     */
+    public boolean isAmountAnswered() {
+        return ValueNotifierHelpers.getValueInt(this, this.amountAnsweredValueId) == this.amountRequest;
+    }
+
+    public int getAmountAnsweredValueId() {
+        return amountAnsweredValueId;
+    }
+
+    protected void onAmountRequested(int amount, int request) {
+        this.craftingOptionGuiData = this.craftingOptionGuiData.copyWithAmount(Math.max(1, amount));
+        this.amountRequest = request;
+        // The plan for the previous amount must not be started anymore
+        this.craftingPlan = null;
+        if (this.calculatedCraftingPlan) {
+            updateCraftingPlan();
+        }
+    }
+
     public int getCraftingPlanNotifierId() {
         return craftingPlanNotifierId;
     }
@@ -113,14 +168,24 @@ public abstract class ContainerTerminalStorageCraftingPlanBase<L> extends Invent
     }
 
     protected void updateCraftingPlanJob(HandlerWrappedTerminalCraftingOption craftingOptionWrapper, INetwork network) {
-        this.setCraftingPlan(craftingOptionWrapper.getHandler().calculateCraftingPlan(network,
-                this.craftingOptionGuiData.getChannel(), craftingOptionWrapper.getCraftingOption(), this.craftingOptionGuiData.getAmount()));
+        int request = this.amountRequest;
+        CraftingOptionGuiData data = this.craftingOptionGuiData;
+        ITerminalCraftingPlan craftingPlan = craftingOptionWrapper.getHandler().calculateCraftingPlan(network,
+                data.getChannel(), craftingOptionWrapper.getCraftingOption(), data.getAmount());
+        // Another amount may have been requested while this plan was being calculated
+        if (request == this.amountRequest) {
+            this.setCraftingPlan(craftingPlan);
+            ValueNotifierHelpers.setValue(this, this.amountAnsweredValueId, request);
+        }
     }
 
     protected void setCraftingPlan(ITerminalCraftingPlan craftingPlan) {
         this.craftingPlan = craftingPlan;
         if (!ContainerTerminalCraftingJobsPlan.isPlanTooLarge(this.craftingPlan)) {
             setValue(this.craftingPlanNotifierId, this.craftingOptionGuiData.getCraftingOption().getHandler().serializeCraftingPlan(player.level().registryAccess(), this.craftingPlan));
+        } else {
+            // An empty value tells the client to drop the plan of the previous amount
+            setValue(this.craftingPlanNotifierId, new CompoundTag());
         }
         setValue(this.craftingPlanFlatNotifierId, this.craftingOptionGuiData.getCraftingOption().getHandler().serializeCraftingPlanFlat(player.level().registryAccess(), this.craftingPlan.flatten()));
     }
