@@ -1,0 +1,32 @@
+mode A seeds 1..1500: total violations 0
+mode A seeds 1..1500: total violations 0
+== mode A
+  600000  observations
+  600000  steps
+       3  unsorted order differs, same content (original shows a stale order)
+stale-order examples (seed, step, action): [(377, 5, 'options c1 +51'), (377, 6, 'predict nothing'), (377, 7, 'quantity 24')]
+mode P seeds 1..1500: total violations 126
+mode P seeds 1..1500: total violations 0
+== mode P
+       1  a different slot was picked because the order differed (expected)
+  600000  observations
+      99  original moved the selection to another kind (original bug)
+     251  paused order differs, same content (expected)
+     690  selection differs after an original bug (expected)
+     180  selection differs while the paused order differs (expected)
+  600000  steps
+       3  unsorted order differs, same content (original shows a stale order)
+stale-order examples (seed, step, action): [(377, 5, 'options c1 +51'), (1063, 7, 'options c1 +9'), (1063, 8, 'quantity 18')]
+mode B seeds 1..1500: total violations 229
+mode B seeds 1..1500: total violations 0
+== mode B
+       1  REAL: view differs
+     196  a different slot was picked because the order differed (expected)
+  241359  observations
+    4020  paused order differs, same content (expected)
+  600000  steps
+       1  unsorted order differs, same content (original shows a stale order)
+--- seed 94 step 117 view
+  orig   : 117 | channel -1 | ch -1 | paused false | active -1 x0 | 15x1/c16654 4x2/c16655 0x35 7x13 8x8 11x15 12x17
+  patched: 117 | channel -1 | ch -1 | paused false | active -1 x0 | 11x15 7x13 12x17 0x35 8x8
+stale-order examples (seed, step, action): [(924, 344, 'channel 0')]
