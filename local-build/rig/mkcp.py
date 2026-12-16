@@ -13,6 +13,9 @@ modjars = [os.path.normpath(official)] + [os.path.join(mods, n) for n in (
     "cyclopscore-1.21.1-neoforge-1.30.2.jar",
     "commoncapabilities-1.21.1-neoforge-2.11.6.jar", "integrateddynamics-1.21.1-neoforge-1.39.1.jar",
     "integratedcrafting-1.21.1-neoforge-1.8.2.jar", "integratedtunnels-1.21.1-neoforge-1.13.1.jar")]
+# The game's window and graphics library comes from a launcher component of its own. Screens need it to compile.
+lwjgl = [os.path.join(lib, "org", "lwjgl", n, "3.3.3", n + "-3.3.3.jar") for n in ("lwjgl", "lwjgl-glfw", "lwjgl-opengl")]
+modjars += lwjgl
 rest, absent = [], []
 for meta in (("net.minecraft", "1.21.1.json"), ("net.neoforged", "21.1.265.json")):
     d = json.load(open(os.path.join(prism, "meta", *meta), encoding="utf-8"))

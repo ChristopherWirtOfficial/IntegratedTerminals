@@ -5,9 +5,16 @@ every storage change packet while a slot is selected. With many crafting options
 Attuned Crafting Interface on a crafting table in a large modpack) that froze the client.
 Crafting option outputs are also cached between storage changes.
 
+Added 2026-12-16: the crafting plan preview has an amount field. Shortly after the amount is changed,
+the plan is calculated again and shown in place, and the flat list marks what changed compared to the
+plan shown before (how much more or less is needed and missing, and an outline around what became missing).
+
 Changed or added classes (everything else is byte-for-byte the official 1.11.3 jar):
   org/cyclops/integratedterminals/core/terminalstorage/TerminalStorageTabIngredientComponentClient*.class
   org/cyclops/integratedterminals/core/terminalstorage/TerminalStorageIngredientViews.class
+  org/cyclops/integratedterminals/inventory/container/ContainerTerminalStorageCraftingPlanBase.class
+  org/cyclops/integratedterminals/client/gui/container/ContainerScreenTerminalStorageCraftingPlan.class
+  org/cyclops/integratedterminals/client/gui/container/component/GuiCraftingPlanFlat*.class
 
 Source: https://github.com/CyclopsMC/IntegratedTerminals at tag 1.21.1-1.11.3 (MIT license), plus the
-patch kept next to the local source checkout. To go back, restore the official jar.
+changes on the pack/atm10-to-the-sky branch of the fork. To go back, restore the official jar.

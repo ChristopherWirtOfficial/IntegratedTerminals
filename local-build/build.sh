@@ -1,18 +1,41 @@
 #!/usr/bin/env bash
 # Rebuilds the patched Integrated Terminals jar for the ATM10 To the Sky instance without Gradle:
-# compiles the two changed source files against the game's own libraries and the installed mods,
-# then swaps the resulting classes into a copy of the official 1.11.3 jar.
-# Needs a JDK 21 (javac, jar) and python on the PATH. Run from Git Bash.
+# compiles the changed source files against the game's own libraries and the installed mods,
+# runs the unit tests and the rig that belong to the changes, then swaps the resulting classes
+# into a copy of the official 1.11.3 jar.
+# Needs a JDK 21 (javac, jar) and python on the PATH, and JUnit 4.12 with hamcrest-core 1.3 in ~/.m2. Run from Git Bash.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-src="$here/../src/main/java/org/cyclops/integratedterminals/core/terminalstorage"
+main="$here/../src/main/java/org/cyclops/integratedterminals"
+test="$here/../src/test/java/org/cyclops/integratedterminals"
 work="$here/work"
-mkdir -p "$work/classes" "$work/marker"
+rm -rf "$work/classes" "$work/tests" "$work/rigcls"
+mkdir -p "$work/classes" "$work/tests" "$work/rigcls" "$work/marker"
 python -I "$here/rig/mkcp.py" "$work/cp.args"
-(cd "$work" && javac -proc:none --release 21 -g -encoding UTF-8 -Xlint:none @cp.args -d classes \
-    "$(cygpath -w "$src/TerminalStorageIngredientViews.java")" \
-    "$(cygpath -w "$src/TerminalStorageTabIngredientComponentClient.java")")
+junit="$(cygpath -m ~/.m2/repository/junit/junit/4.12/junit-4.12.jar);$(cygpath -m ~/.m2/repository/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar)"
+cd "$work"
+javac -proc:none --release 21 -g -encoding UTF-8 -Xlint:none @cp.args -d classes \
+    "$(cygpath -w "$main/core/terminalstorage/TerminalStorageIngredientViews.java")" \
+    "$(cygpath -w "$main/core/terminalstorage/TerminalStorageTabIngredientComponentClient.java")" \
+    "$(cygpath -w "$main/inventory/container/ContainerTerminalStorageCraftingPlanBase.java")" \
+    "$(cygpath -w "$main/client/gui/container/ContainerScreenTerminalStorageCraftingPlan.java")" \
+    "$(cygpath -w "$main/client/gui/container/component/GuiCraftingPlanFlat.java")"
+
+sed -E 's|^-cp "|-cp "tests;rigcls;classes;'"$junit"';|' cp.args > test.args
+javac -proc:none --release 21 -encoding UTF-8 -Xlint:none -nowarn @test.args -d tests \
+    "$(cygpath -w "$test/core/terminalstorage/TestTerminalStorageIngredientViews.java")" \
+    "$(cygpath -w "$test/client/gui/container/component/TestGuiCraftingPlanFlatChanges.java")"
+javac -proc:none --release 21 -encoding UTF-8 -Xlint:none -nowarn @test.args -d rigcls \
+    "$(cygpath -w "$here/rig/org/cyclops/integratedterminals/client/gui/container/component/PlanChangesRig.java")" 2>/dev/null
+echo "===== unit tests"
+java @test.args org.junit.runner.JUnitCore \
+    org.cyclops.integratedterminals.core.terminalstorage.TestTerminalStorageIngredientViews \
+    org.cyclops.integratedterminals.client.gui.container.component.TestGuiCraftingPlanFlatChanges | grep -E "^OK|^Tests run|^[0-9]+\)"
+echo "===== plan changes on real item stacks"
+java @test.args org.cyclops.integratedterminals.client.gui.container.component.PlanChangesRig 2>&1 | grep -v WARN
+
 cp "$here/original/integratedterminals-1.21.1-neoforge-1.11.3.jar" "$work/integratedterminals-1.21.1-neoforge-1.11.3.jar"
 cp "$here/PATCHED-README.txt" "$work/marker/"
-(cd "$work" && jar uf integratedterminals-1.21.1-neoforge-1.11.3.jar -C classes org -C marker PATCHED-README.txt)
-echo "built: $work/integratedterminals-1.21.1-neoforge-1.11.3.jar"
+jar uf integratedterminals-1.21.1-neoforge-1.11.3.jar -C classes org -C marker PATCHED-README.txt
+cp integratedterminals-1.21.1-neoforge-1.11.3.jar "$here/integratedterminals-1.21.1-neoforge-1.11.3-patched.jar"
+echo "built: $here/integratedterminals-1.21.1-neoforge-1.11.3-patched.jar"
