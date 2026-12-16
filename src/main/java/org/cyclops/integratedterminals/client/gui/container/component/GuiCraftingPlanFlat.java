@@ -1,6 +1,7 @@
 package org.cyclops.integratedterminals.client.gui.container.component;
 
 import com.google.common.collect.Lists;
+import com.google.common.collect.Maps;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -16,6 +17,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import org.cyclops.commoncapabilities.api.ingredient.IPrototypedIngredient;
 import org.cyclops.commoncapabilities.api.ingredient.IngredientComponent;
+import org.cyclops.commoncapabilities.api.ingredient.IngredientInstanceWrapper;
 import org.cyclops.cyclopscore.client.gui.GuiGraphicsExtended;
 import org.cyclops.cyclopscore.client.gui.component.WidgetScrollBar;
 import org.cyclops.cyclopscore.helper.Helpers;
@@ -27,7 +29,9 @@ import org.cyclops.integratedterminals.client.gui.container.ContainerScreenTermi
 import org.cyclops.integratedterminals.core.client.gui.CraftingOptionGuiData;
 import org.lwjgl.opengl.GL11;
 
+import javax.annotation.Nullable;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A gui component for visualizing {@link CraftingOptionGuiData} as a flat list.
@@ -63,11 +67,27 @@ public class GuiCraftingPlanFlat extends AbstractWidget implements IGuiCraftingP
     private int firstRow;
 
     public GuiCraftingPlanFlat(AbstractContainerScreen parentGui, ITerminalCraftingPlanFlat<?> craftingPlan, int guiLeft, int guiTop, int x, int y, int visibleRows) {
+        this(parentGui, craftingPlan, null, guiLeft, guiTop, x, y, visibleRows);
+    }
+
+    /**
+     * @param parentGui The gui that the plan is drawn in.
+     * @param craftingPlan The plan to show.
+     * @param previousCraftingPlan The plan that was shown before, to mark what changed. Null to mark nothing.
+     * @param guiLeft The left position of the gui.
+     * @param guiTop The top position of the gui.
+     * @param x The X position within the gui.
+     * @param y The Y position within the gui.
+     * @param visibleRows The number of rows that are visible at once.
+     */
+    public GuiCraftingPlanFlat(AbstractContainerScreen parentGui, ITerminalCraftingPlanFlat<?> craftingPlan,
+                               @Nullable ITerminalCraftingPlanFlat<?> previousCraftingPlan,
+                               int guiLeft, int guiTop, int x, int y, int visibleRows) {
         super(x, y, 0, 0, Component.literal(""));
         this.parentGui = parentGui;
         this.guiLeft = guiLeft;
         this.guiTop = guiTop;
-        this.elements = getElements(craftingPlan);
+        this.elements = getElements(craftingPlan, previousCraftingPlan);
         this.visibleElements = Lists.newArrayList(this.elements);
         this.valid = craftingPlan.getStatus().isValid();
         this.scrollBar = new WidgetScrollBar(guiLeft + x + 227, guiTop + y + 0, 178, Component.translatable("gui.cyclopscore.scrollbar"), this::setFirstRow, visibleRows);
@@ -123,6 +143,7 @@ public class GuiCraftingPlanFlat extends AbstractWidget implements IGuiCraftingP
         if (layer == ContainerScreenTerminalStorage.DrawLayer.BACKGROUND) {
             // Draw background
             guiGraphics.fill(x, y, x + width, y + height + 1, element.getColor());
+            drawElementChanges(guiGraphics, element, x, y, width, height);
         }
 
         int xOriginal = x;
@@ -179,6 +200,30 @@ public class GuiCraftingPlanFlat extends AbstractWidget implements IGuiCraftingP
         }
     }
 
+    /**
+     * Mark what changed in the given element compared to the previously shown plan,
+     * in the space between the instance and the counters.
+     */
+    private void drawElementChanges(GuiGraphics guiGraphics, Element element, int x, int y, int width, int height) {
+        if (element.isNewlyMissing()) {
+            guiGraphics.renderOutline(x, y, width, height + 1, Helpers.RGBAToInt(255, 40, 40, 255));
+        }
+        // With three or more counters, the counters take up (part of) this space as well
+        int line = Math.max(0, element.getCounters() - 2);
+        if (element.getQuantityChange() != 0 && line < 2) {
+            String change = (element.getQuantityChange() > 0 ? "\u25B2 +" : "\u25BC ") + element.getQuantityChange();
+            RenderHelpers.drawScaledString(guiGraphics.pose(), guiGraphics.bufferSource(), Minecraft.getInstance().font,
+                    change, x + 18, y + 1 + line * 8, 0.5F, 16777215, true, Font.DisplayMode.NORMAL);
+            line++;
+        }
+        if (element.getMissingQuantityChange() != 0 && line < 2) {
+            String change = (element.getMissingQuantityChange() > 0 ? "+" : "") + element.getMissingQuantityChange();
+            RenderHelpers.drawScaledString(guiGraphics.pose(), guiGraphics.bufferSource(), Minecraft.getInstance().font,
+                    L10NHelpers.localize("gui.integratedterminals.terminal_storage.missing", change),
+                    x + 18, y + 1 + line * 8, 0.5F, 16777215, true, Font.DisplayMode.NORMAL);
+        }
+    }
+
     protected static void renderItem(GuiGraphics guiGraphics, ItemStack itemStack, int x, int y, float scale) {
         guiGraphics.pose().pushPose();
         guiGraphics.pose().translate(x, y, 0);
@@ -231,9 +276,32 @@ public class GuiCraftingPlanFlat extends AbstractWidget implements IGuiCraftingP
     }
 
     public static List<GuiCraftingPlanFlat.Element> getElements(ITerminalCraftingPlanFlat<?> craftingPlan) {
+        return getElements(craftingPlan, null);
+    }
+
+    /**
+     * @param craftingPlan A plan.
+     * @param previousCraftingPlan The plan that was shown before, or null.
+     * @return The elements of the plan, which know how they differ from the same ingredient in the previous plan.
+     */
+    public static List<GuiCraftingPlanFlat.Element> getElements(ITerminalCraftingPlanFlat<?> craftingPlan,
+                                                                @Nullable ITerminalCraftingPlanFlat<?> previousCraftingPlan) {
         List<GuiCraftingPlanFlat.Element> elements = Lists.newArrayList();
         for (ITerminalCraftingPlanFlat.IEntry entry : craftingPlan.getEntries()) {
             addElements(entry, elements);
+        }
+        if (previousCraftingPlan != null) {
+            Map<Object, GuiCraftingPlanFlat.Element> previousElements = Maps.newHashMap();
+            for (GuiCraftingPlanFlat.Element element : getElements(previousCraftingPlan, null)) {
+                Object key = element.getKey();
+                if (key != null) {
+                    previousElements.put(key, element);
+                }
+            }
+            elements.replaceAll(element -> {
+                Object key = element.getKey();
+                return key == null ? element : element.comparedTo(previousElements.get(key));
+            });
         }
         return elements;
     }
@@ -264,14 +332,90 @@ public class GuiCraftingPlanFlat extends AbstractWidget implements IGuiCraftingP
         private final long toCraftQuantity;
         private final long craftingQuantity;
         private final long missingQuantity;
+        private final long quantityChange;
+        private final long missingQuantityChange;
+        private final boolean newlyMissing;
 
         public Element(List<IPrototypedIngredient<?, ?>> instances,
                        long storageQuantity, long toCraftQuantity, long craftingQuantity, long missingQuantity) {
+            this(instances, storageQuantity, toCraftQuantity, craftingQuantity, missingQuantity, 0, 0, false);
+        }
+
+        public Element(List<IPrototypedIngredient<?, ?>> instances,
+                       long storageQuantity, long toCraftQuantity, long craftingQuantity, long missingQuantity,
+                       long quantityChange, long missingQuantityChange, boolean newlyMissing) {
             this.instances = instances;
             this.storageQuantity = storageQuantity;
             this.toCraftQuantity = toCraftQuantity;
             this.craftingQuantity = craftingQuantity;
             this.missingQuantity = missingQuantity;
+            this.quantityChange = quantityChange;
+            this.missingQuantityChange = missingQuantityChange;
+            this.newlyMissing = newlyMissing;
+        }
+
+        /**
+         * @param previous The element for the same ingredient in the plan that was shown before,
+         *                 or null if that plan did not need this ingredient.
+         * @return This element, knowing how it differs from the given one.
+         */
+        public Element comparedTo(@Nullable Element previous) {
+            long previousQuantity = previous == null ? 0 : previous.getQuantity();
+            long previousMissingQuantity = previous == null ? 0 : previous.getMissingQuantity();
+            return new Element(instances, storageQuantity, toCraftQuantity, craftingQuantity, missingQuantity,
+                    getQuantity() - previousQuantity, missingQuantity - previousMissingQuantity,
+                    missingQuantity > 0 && previousMissingQuantity == 0);
+        }
+
+        /**
+         * @return Something that is equal for elements of the same ingredient, whatever their quantities.
+         *         Null if this element has no ingredient.
+         */
+        @Nullable
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        public Object getKey() {
+            if (instances.isEmpty()) {
+                return null;
+            }
+            IPrototypedIngredient<?, ?> instance = instances.get(0);
+            IngredientComponent component = instance.getComponent();
+            return new IngredientInstanceWrapper(component, component.getMatcher().withQuantity(instance.getPrototype(), 1));
+        }
+
+        /**
+         * @return How much of this ingredient the plan needs in total, wherever it comes from.
+         */
+        public long getQuantity() {
+            return storageQuantity + toCraftQuantity + craftingQuantity + missingQuantity;
+        }
+
+        /**
+         * @return The number of counters that are shown for this element.
+         */
+        public int getCounters() {
+            return (storageQuantity > 0 ? 1 : 0) + (toCraftQuantity > 0 ? 1 : 0)
+                    + (craftingQuantity > 0 ? 1 : 0) + (missingQuantity > 0 ? 1 : 0);
+        }
+
+        /**
+         * @return The difference in {@link #getQuantity()} with the plan that was shown before.
+         */
+        public long getQuantityChange() {
+            return quantityChange;
+        }
+
+        /**
+         * @return The difference in {@link #getMissingQuantity()} with the plan that was shown before.
+         */
+        public long getMissingQuantityChange() {
+            return missingQuantityChange;
+        }
+
+        /**
+         * @return If something of this ingredient is missing, while nothing of it was in the plan that was shown before.
+         */
+        public boolean isNewlyMissing() {
+            return newlyMissing;
         }
 
         public List<IPrototypedIngredient<?, ?>> getInstances() {
