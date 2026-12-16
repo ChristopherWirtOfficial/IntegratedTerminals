@@ -112,6 +112,16 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
     private final Int2ObjectMap<List<InstanceWithMetadata<T>>> filteredIngredientsViews;
     private final Int2ObjectMap<List<InstanceWithMetadata<T>>> lastFilteredIngredientsViews;
     private final Int2ObjectMap<Collection<HandlerWrappedTerminalCraftingOption<T>>> craftingOptions;
+    /**
+     * The outputs of all crafting options per channel, as they are shown in the ingredients views.
+     * These only change together with {@link #craftingOptions}, so they are kept across storage changes.
+     */
+    private final Int2ObjectMap<List<InstanceWithMetadata<T>>> craftingOptionIngredients;
+    /**
+     * The filtered and sorted crafting option outputs per channel.
+     * These do not depend on the stored ingredients, so they are kept across storage changes as well.
+     */
+    private final Int2ObjectMap<FilteredCraftingOptionIngredients<T>> filteredCraftingOptionIngredients;
     private PendingCraftingJobOutputs<T, M> pendingCraftingJobOutputs;
 
     private final Int2LongMap maxQuantities;
@@ -126,6 +136,19 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
     private int activeSlotId;
     private int activeSlotQuantity;
     private int activeChannel;
+    /**
+     * If the selected instance still has to be looked up again in the ingredients view of the active channel,
+     * because a change that the user did not cause has invalidated the view it was selected in.
+     * As long as this is true, {@link #activeSlotId} is a position in that previous view.
+     * Only {@link #rememberActiveInstance(int)}, {@link #restoreActiveInstance(List)}
+     * and {@link #resetActiveSlot()} change this.
+     */
+    private boolean activeSlotOutdated;
+    /**
+     * The selected instance that has to be looked up again if {@link #activeSlotOutdated} is true.
+     */
+    @Nullable
+    private T rememberedActiveInstance;
     private int lastChangeId;
     private int lastClickId;
     private boolean sortingPaused;
@@ -166,6 +189,8 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         this.filteredIngredientsViews = new Int2ObjectOpenHashMap<>();
         this.lastFilteredIngredientsViews = new Int2ObjectOpenHashMap<>();
         this.craftingOptions = new Int2ObjectOpenHashMap<>();
+        this.craftingOptionIngredients = new Int2ObjectOpenHashMap<>();
+        this.filteredCraftingOptionIngredients = new Int2ObjectOpenHashMap<>();
         this.pendingCraftingJobOutputs = new PendingCraftingJobOutputs<>(this.ingredientComponent,
                 IPositionedAddonsNetwork.WILDCARD_CHANNEL);
 
@@ -282,6 +307,8 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         filteredIngredientsViews.remove(channel);
         if (resetPausedSortingOrder) {
             lastFilteredIngredientsViews.remove(channel);
+            // The user can have changed how ingredients are filtered and sorted
+            filteredCraftingOptionIngredients.remove(channel);
         }
     }
 
@@ -304,13 +331,11 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
             this.sortingPaused = sortingPaused;
             if (!sortingPaused) {
                 // Remember the selected instance, as re-sorting might change its position.
-                Optional<T> lastInstance = getSlotInstance(channel, this.activeSlotId);
+                rememberActiveInstance(channel);
 
                 // Enforce a re-sorting of all views
                 this.filteredIngredientsViews.clear();
                 this.lastFilteredIngredientsViews.clear();
-
-                updateActiveInstance(lastInstance, channel);
             }
         }
     }
@@ -458,6 +483,20 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
     }
 
     public List<InstanceWithMetadata<T>> createUnfilteredIngredientsView(int channel) {
+        List<InstanceWithMetadata<T>> enrichedIngredients = createStoredIngredientsView(channel);
+
+        // Add all crafting option outputs
+        enrichedIngredients.addAll(getCraftingOptionIngredients(channel));
+
+        return enrichedIngredients;
+    }
+
+    /**
+     * Create a view of the ingredients that are stored in the given channel, without crafting option outputs.
+     * @param channel A channel id.
+     * @return A new list of stored ingredients.
+     */
+    protected List<InstanceWithMetadata<T>> createStoredIngredientsView(int channel) {
         // Convert raw ingredients view to list
         List<InstanceWithMetadata<T>> enrichedIngredients = Lists.newArrayList();
         for (T persistedIngredient : getRawUnfilteredIngredientsView(channel)) {
@@ -467,17 +506,111 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         // Show the effect of clicks that the server has not confirmed yet
         this.predictions.apply(channel, enrichedIngredients);
 
-        // Add all crafting option outputs
-        Collection<HandlerWrappedTerminalCraftingOption<T>> craftingOptions = getCraftingOptions(channel);
-        if (craftingOptions != null) {
-            for (HandlerWrappedTerminalCraftingOption<T> craftingOption : craftingOptions) {
-                for (T output : getUniqueCraftingOptionOutputs(craftingOption.getCraftingOption())) {
-                    enrichedIngredients.add(new InstanceWithMetadata<>(output, craftingOption));
+        return enrichedIngredients;
+    }
+
+    /**
+     * Get the outputs of all crafting options in the given channel.
+     *
+     * These are only determined again after the crafting options have changed, and not for every storage change,
+     * as there can be far more crafting options than stored ingredients.
+     *
+     * @param channel A channel id.
+     * @return The crafting option outputs. This list must not be modified.
+     */
+    protected List<InstanceWithMetadata<T>> getCraftingOptionIngredients(int channel) {
+        List<InstanceWithMetadata<T>> ingredients = this.craftingOptionIngredients.get(channel);
+        if (ingredients == null) {
+            ingredients = Lists.newArrayList();
+            Collection<HandlerWrappedTerminalCraftingOption<T>> craftingOptions = getCraftingOptions(channel);
+            if (craftingOptions != null) {
+                for (HandlerWrappedTerminalCraftingOption<T> craftingOption : craftingOptions) {
+                    for (T output : getUniqueCraftingOptionOutputs(craftingOption.getCraftingOption())) {
+                        ingredients.add(new InstanceWithMetadata<>(output, craftingOption));
+                    }
                 }
             }
+            this.craftingOptionIngredients.put(channel, ingredients);
         }
+        return ingredients;
+    }
 
-        return enrichedIngredients;
+    /**
+     * Get the crafting option outputs that should be shown in the given channel, in the order they are shown in.
+     *
+     * Like {@link #getCraftingOptionIngredients(int)}, these are kept across storage changes.
+     * They are determined again when the crafting options change,
+     * and when the user changes how ingredients are filtered or sorted.
+     *
+     * @param channel A channel id.
+     * @param query The search query to filter by.
+     * @param sorter The comparator to sort by, or null if no sorting should be applied.
+     * @return The filtered and sorted crafting option outputs. This list must not be modified.
+     */
+    protected List<InstanceWithMetadata<T>> getFilteredCraftingOptionIngredients(
+            int channel, IIngredientQuery<T> query, @Nullable Comparator<InstanceWithMetadata<T>> sorter) {
+        List<Object> settings = getIngredientsViewSettings(channel);
+        FilteredCraftingOptionIngredients<T> filtered = this.filteredCraftingOptionIngredients.get(channel);
+        if (filtered == null || !filtered.settings().equals(settings)) {
+            List<InstanceWithMetadata<T>> ingredients = filterIngredientsView(getCraftingOptionIngredients(channel), query);
+            if (sorter != null) {
+                sortIgnoringViolations(ingredients, sorter);
+            }
+            filtered = new FilteredCraftingOptionIngredients<>(settings, ingredients);
+            this.filteredCraftingOptionIngredients.put(channel, filtered);
+        }
+        return filtered.ingredients();
+    }
+
+    /**
+     * Get everything besides the ingredients themselves that determines which ingredients are shown
+     * in the given channel, and in what order.
+     * @param channel A channel id.
+     * @return The search query, and the active filters and sorters of all buttons.
+     */
+    protected List<Object> getIngredientsViewSettings(int channel) {
+        List<Object> settings = Lists.newArrayList();
+        settings.add(getInstanceFilter(channel));
+        for (ITerminalButton<?, ?, ?> button : this.buttons) {
+            if (button instanceof TerminalButtonSort) {
+                settings.add(((TerminalButtonSort<?>) button).getEffectiveSorter());
+            } else if (button instanceof TerminalButtonFilterCrafting) {
+                settings.add(((TerminalButtonFilterCrafting<?>) button).getEffectiveFilter());
+                settings.add(((TerminalButtonFilterCrafting<?>) button).getEffectiveOrder());
+            }
+        }
+        return settings;
+    }
+
+    /**
+     * Apply the search query and the active filters to the given ingredients.
+     * @param ingredientsView The ingredients to filter. This list is not modified.
+     * @param query The search query to filter by.
+     * @return A new list with the ingredients that should be shown.
+     */
+    protected List<InstanceWithMetadata<T>> filterIngredientsView(List<InstanceWithMetadata<T>> ingredientsView,
+                                                                 IIngredientQuery<T> query) {
+        return Lists.newArrayList(
+                this.transformIngredientsView(ingredientsView.stream())
+                        .filter(im -> query.test(im.getInstance()))
+                        .filter(getInstanceFilterMetadata())
+                        .collect(Collectors.toList()));
+    }
+
+    /**
+     * Sort the given ingredients in-place.
+     * @param ingredientsView The ingredients to sort.
+     * @param sorter The comparator to sort by.
+     */
+    protected void sortIgnoringViolations(List<InstanceWithMetadata<T>> ingredientsView,
+                                          Comparator<InstanceWithMetadata<T>> sorter) {
+        try {
+            ingredientsView.sort(sorter);
+        } catch (IllegalArgumentException e) {
+            // We deliberately ignore comparison violations
+            // If this would cause issues, we'll need to do a deep-copy of all ingredients, which will impact performance
+            // See https://github.com/CyclopsMC/IntegratedTerminals/issues/119
+        }
     }
 
     public Collection<T> getUniqueCraftingOptionOutputs(ITerminalCraftingOption<T> craftingOption) {
@@ -498,36 +631,48 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         }
         List<InstanceWithMetadata<T>> ingredientsView = filteredIngredientsViews.get(channel);
         if (ingredientsView == null) {
-            ingredientsView = createUnfilteredIngredientsView(channel);
-
-            // Filter
             IIngredientQuery<T> query = IIngredientQuery.parse(ingredientComponent, getInstanceFilter(channel));
-            ingredientsView = Lists.newArrayList(
-                    this.transformIngredientsView(ingredientsView.stream())
-                            .filter(im -> query.test(im.getInstance()))
-                            .filter(getInstanceFilterMetadata())
-                            .collect(Collectors.toList()));
-
-            // Sort
             Comparator<InstanceWithMetadata<T>> sorter = getInstanceMetadataSorter();
+
+            // The stored ingredients are filtered and sorted for every view, as they can change all the time.
+            // The crafting option outputs only change rarely, so they are filtered and sorted once, and merged in.
+            // The result is the same as filtering and sorting all of them together, but with many crafting options
+            // this is the difference between a few and hundreds of thousands of comparisons per storage change.
+            List<InstanceWithMetadata<T>> storedIngredients = filterIngredientsView(
+                    createStoredIngredientsView(channel), query);
+            List<InstanceWithMetadata<T>> craftableIngredients = getFilteredCraftingOptionIngredients(
+                    channel, query, sorter);
+
             List<InstanceWithMetadata<T>> pausedOrder = this.sortingPaused
                     ? lastFilteredIngredientsViews.get(channel) : null;
-            try {
+            if (pausedOrder == null && sorter != null) {
+                sortIgnoringViolations(storedIngredients, sorter);
+                ingredientsView = TerminalStorageIngredientViews.mergeSorted(
+                        storedIngredients, craftableIngredients, sorter);
+            } else {
+                ingredientsView = Lists.newArrayListWithCapacity(
+                        storedIngredients.size() + craftableIngredients.size());
+                ingredientsView.addAll(storedIngredients);
+                ingredientsView.addAll(craftableIngredients);
                 if (pausedOrder != null) {
-                    // Sorting is paused, so keep the positions of the previously shown ingredients
-                    sortByPreviousOrder(ingredientsView, pausedOrder, sorter);
-                } else if (sorter != null) {
-                    ingredientsView.sort(sorter);
+                    try {
+                        // Sorting is paused, so keep the positions of the previously shown ingredients
+                        sortByPreviousOrder(ingredientsView, pausedOrder, sorter);
+                    } catch (IllegalArgumentException e) {
+                        // We deliberately ignore comparison violations, see sortIgnoringViolations
+                    }
                 }
-            } catch (IllegalArgumentException e) {
-                // We deliberately ignore comparison violations
-                // If this would cause issues, we'll need to do a deep-copy of all ingredients, which will impact performance
-                // See https://github.com/CyclopsMC/IntegratedTerminals/issues/119
             }
 
             filteredIngredientsViews.put(channel, ingredientsView);
             lastFilteredIngredientsViews.put(channel, ingredientsView);
         }
+
+        // Look up the selected instance again if this view has changed since it was selected
+        if (this.activeSlotOutdated && channel == this.activeChannel) {
+            restoreActiveInstance(ingredientsView);
+        }
+
         return ingredientsView;
     }
 
@@ -549,18 +694,44 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         // Determine the position of all previously shown ingredients, while ignoring their quantities.
         // Crafting options are taken into account as well,
         // as an ingredient can be shown both as a stored ingredient and as a crafting option.
+        // Crafting option outputs are the very same objects in consecutive views as long as the crafting options
+        // do not change (see getCraftingOptionIngredients), so their positions are looked up by identity.
+        // This avoids copying and comparing all of them, as there can be far more of them than stored ingredients.
         Map<InstanceWithMetadata<T>, Integer> previousPositions = new TreeMap<>(
                 InstanceWithMetadata.createComparator(matcher));
+        Map<InstanceWithMetadata<T>, Integer> previousCraftingOptionPositions = new IdentityHashMap<>();
         int position = 0;
         for (InstanceWithMetadata<T> instanceWithMetadata : previousView) {
-            previousPositions.putIfAbsent(withoutQuantity(instanceWithMetadata), position++);
+            if (instanceWithMetadata.getCraftingOption() == null) {
+                previousPositions.putIfAbsent(withoutQuantity(instanceWithMetadata), position);
+            } else {
+                previousCraftingOptionPositions.put(instanceWithMetadata, position);
+            }
+            position++;
         }
 
         // Assign the previous positions to the current ingredients, new ingredients are placed at the end.
         Map<InstanceWithMetadata<T>, Integer> positions = new IdentityHashMap<>();
+        boolean comparePreviousCraftingOptions = false;
         for (InstanceWithMetadata<T> instanceWithMetadata : ingredientsView) {
-            positions.put(instanceWithMetadata, previousPositions
-                    .getOrDefault(withoutQuantity(instanceWithMetadata), Integer.MAX_VALUE));
+            Integer previousPosition = instanceWithMetadata.getCraftingOption() == null
+                    ? null : previousCraftingOptionPositions.get(instanceWithMetadata);
+            if (previousPosition == null) {
+                if (instanceWithMetadata.getCraftingOption() != null && !comparePreviousCraftingOptions) {
+                    // The crafting options have changed since the previous view,
+                    // so their outputs are new objects that have to be compared to the previous ones after all.
+                    comparePreviousCraftingOptions = true;
+                    position = 0;
+                    for (InstanceWithMetadata<T> previousInstanceWithMetadata : previousView) {
+                        if (previousInstanceWithMetadata.getCraftingOption() != null) {
+                            previousPositions.putIfAbsent(withoutQuantity(previousInstanceWithMetadata), position);
+                        }
+                        position++;
+                    }
+                }
+                previousPosition = previousPositions.get(withoutQuantity(instanceWithMetadata));
+            }
+            positions.put(instanceWithMetadata, previousPosition != null ? previousPosition : Integer.MAX_VALUE);
         }
 
         Comparator<InstanceWithMetadata<T>> effectiveSorter = sorter != null
@@ -653,8 +824,12 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         }
 
         // Remember the selected instance, as this change event might change its position or quantity.
-        // This is handled at the end of this method.
-        Optional<T> lastInstance = getSlotInstance(channel, this.activeSlotId);
+        // This has to happen before the ingredients are changed below, and for the wildcard channel as well,
+        // as the wildcard view can share its ingredients with this channel.
+        rememberActiveInstance(channel);
+        if (channel != IPositionedAddonsNetwork.WILDCARD_CHANNEL) {
+            rememberActiveInstance(IPositionedAddonsNetwork.WILDCARD_CHANNEL);
+        }
 
         // Calculate quantity-diff
         long quantity = 0;
@@ -702,11 +877,10 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         }
 
         // Persist changes
+        // The view is only rebuilt when it is needed again, which is also when the selected instance is looked up
+        // again. Many change events can arrive in between two frames, and rebuilding the view for each of them
+        // can take longer than it takes for the next event to arrive when there are many ingredients.
         resetFilteredIngredientsViews(channel, false);
-
-        // Update the active instance by searching for its new position in the slots
-        // If this becomes a performance bottleneck, we could search _around_ the previous position.
-        updateActiveInstance(lastInstance, channel);
 
         // Re-init screen if the tab was not yet enabled
         if (!wasEnabled && enabled) {
@@ -714,21 +888,62 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         }
     }
 
-    protected void updateActiveInstance(Optional<T> lastInstance, int channel) {
-        if (lastInstance.isPresent() && this.activeChannel == channel) {
-            this.activeSlotId = findActiveSlotId(channel, lastInstance.get());
-            Optional<T> slotIngredient = getSlotInstance(channel, this.activeSlotId);
-            this.activeSlotQuantity = slotIngredient
-                    .map(t -> Math.min(this.activeSlotQuantity, Helpers.castSafe(this.ingredientComponent.getMatcher().getQuantity(t))))
-                    .orElse(0);
+    /**
+     * Remember which instance is selected, right before the ingredients view of the given channel is invalidated
+     * by a change that the user did not cause, as such a change might change its position or quantity.
+     *
+     * The instance is looked up again by {@link #restoreActiveInstance(List)} once that view is rebuilt.
+     * This does nothing if no slot is selected in the given channel,
+     * or if the selected instance has been remembered already.
+     *
+     * @param channel The channel of the ingredients view that is about to be invalidated.
+     */
+    protected void rememberActiveInstance(int channel) {
+        if (this.activeSlotId >= 0 && this.activeChannel == channel && !this.activeSlotOutdated) {
+            // This is the view the slot was selected in, unless the user has changed it in the meantime
+            List<InstanceWithMetadata<T>> ingredientsView = getFilteredIngredientsView(channel);
+            // Obtaining the view can restore the selected instance, so the active slot is checked again
+            if (!this.activeSlotOutdated && this.activeSlotId >= 0 && this.activeSlotId < ingredientsView.size()) {
+                this.rememberedActiveInstance = ingredientsView.get(this.activeSlotId).getInstance();
+                this.activeSlotOutdated = true;
+            }
+        }
+    }
+
+    /**
+     * Look up the instance that was remembered by {@link #rememberActiveInstance(int)} again,
+     * and update the active slot and its quantity to it.
+     * @param ingredientsView The current ingredients view of the active channel.
+     */
+    protected void restoreActiveInstance(List<InstanceWithMetadata<T>> ingredientsView) {
+        if (this.activeSlotOutdated) {
+            T instance = this.rememberedActiveInstance;
+            this.activeSlotOutdated = false;
+            this.rememberedActiveInstance = null;
+
+            // If this becomes a performance bottleneck, we could search _around_ the previous position.
+            this.activeSlotId = findSlotId(ingredientsView, instance);
+            this.activeSlotQuantity = this.activeSlotId < 0 ? 0 : Math.min(this.activeSlotQuantity,
+                    Helpers.castSafe(this.ingredientComponent.getMatcher()
+                            .getQuantity(ingredientsView.get(this.activeSlotId).getInstance())));
+        }
+    }
+
+    /**
+     * Make sure that the active slot refers to the current ingredients view of the active channel.
+     * This has to be called before the active slot or its quantity are read or changed.
+     */
+    protected void updateActiveSlot() {
+        if (this.activeSlotOutdated) {
+            // Obtaining the view restores the selected instance
+            getFilteredIngredientsView(this.activeChannel);
         }
     }
 
     public synchronized void addCraftingOptions(int channel, List<HandlerWrappedTerminalCraftingOption<T>> craftingOptions,
                                                 boolean reset, boolean firstChannel) {
         // Remember the selected instance, as this change event might change its position or quantity.
-        // This is handled at the end of this method.
-        Optional<T> lastInstance = getSlotInstance(channel, this.activeSlotId);
+        rememberActiveInstance(channel);
 
         // Apply the change to the wildcard channel as well
         if (channel != IPositionedAddonsNetwork.WILDCARD_CHANNEL) {
@@ -749,11 +964,9 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         }
 
         // Persist changes
+        this.craftingOptionIngredients.remove(channel);
+        this.filteredCraftingOptionIngredients.remove(channel);
         resetFilteredIngredientsViews(channel, false);
-
-        // Update the active instance by searching for its new position in the slots
-        // If this becomes a performance bottleneck, we could search _around_ the previous position.
-        updateActiveInstance(lastInstance, channel);
 
         // Re-init screen if the tab was not yet enabled
         if (!wasEnabled && enabled) {
@@ -762,16 +975,25 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
     }
 
     protected int findActiveSlotId(int channel, T instance) {
+        return findSlotId(getFilteredIngredientsView(channel), instance);
+    }
+
+    /**
+     * Find the slot that shows the given instance.
+     * @param ingredientsView An ingredients view.
+     * @param instance An instance, its quantity is ignored.
+     * @return The position of the first ingredient in the given view that is equal to the given instance,
+     *         or -1 if there is none.
+     */
+    protected int findSlotId(List<InstanceWithMetadata<T>> ingredientsView, T instance) {
         IIngredientMatcher<T, M> matcher = this.ingredientComponent.getMatcher();
-        int newActiveSlot = 0;
+        int slot = 0;
         M matchCondition = matcher.getExactMatchNoQuantityCondition();
-        List<TerminalStorageSlotIngredient<T, M>> slots = getSlots(channel, 0, Integer.MAX_VALUE);
-        for (TerminalStorageSlotIngredient<T, M> slot : slots) {
-            T ingredient = slot.getInstance();
-            if (matcher.matches(ingredient, instance, matchCondition)) {
-                return newActiveSlot;
+        for (InstanceWithMetadata<T> instanceWithMetadata : ingredientsView) {
+            if (matcher.matches(instanceWithMetadata.getInstance(), instance, matchCondition)) {
+                return slot;
             }
-            newActiveSlot++;
+            slot++;
         }
         return -1;
     }
@@ -782,6 +1004,8 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
      * @param activeInstance The active instance.
      */
     public synchronized void handleActiveIngredientUpdate(int channel, T activeInstance) {
+        updateActiveSlot();
+
         IIngredientMatcher<T, M> matcher = this.ingredientComponent.getMatcher();
         this.activeChannel = channel;
         if (!matcher.isEmpty(activeInstance)) {
@@ -836,12 +1060,15 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         this.activeSlotId = -1;
         this.activeSlotQuantity = 0;
         this.activeChannel = -2;
+        this.activeSlotOutdated = false;
+        this.rememberedActiveInstance = null;
     }
 
     @Override
     public boolean handleClick(AbstractContainerMenu container, int channel, int hoveringStorageSlot, int mouseButton,
                                boolean hasClickedOutside, boolean hasClickedInStorage, int hoveredContainerSlot,
                                boolean isQuickMove) {
+        updateActiveSlot();
         this.activeChannel = channel;
 
         IIngredientMatcher<T, M> matcher = ingredientComponent.getMatcher();
@@ -1053,7 +1280,7 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
     protected synchronized void addPrediction(int clickId, int channel, T instance, boolean addition) {
         if (!this.ingredientComponent.getMatcher().isEmpty(instance)) {
             // Remember the selected instance, as this change might change its position or quantity.
-            Optional<T> lastInstance = getSlotInstance(channel, this.activeSlotId);
+            rememberActiveInstance(channel);
 
             this.predictions.add(clickId, channel, instance, addition);
             this.lastChangeId++;
@@ -1061,9 +1288,6 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
             // The sorting order that is kept while sorting is paused is deliberately not reset,
             // just like for the changes that are sent by the server.
             this.filteredIngredientsViews.clear();
-
-            // Update the active instance by searching for its new position in the slots
-            updateActiveInstance(lastInstance, channel);
         }
     }
 
@@ -1074,11 +1298,11 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
      * @param movedQuantity The quantity that the click moved.
      */
     public synchronized void handleClickResult(int clickId, long movedQuantity) {
-        Optional<T> lastInstance = getSlotInstance(this.activeChannel, this.activeSlotId);
         if (this.predictions.reconcile(clickId, movedQuantity)) {
             this.lastChangeId++;
+            // Remember the selected instance, as this change might change its position or quantity.
+            rememberActiveInstance(this.activeChannel);
             this.filteredIngredientsViews.clear();
-            updateActiveInstance(lastInstance, this.activeChannel);
         }
     }
 
@@ -1095,6 +1319,7 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
     @Override
     public boolean handleScroll(AbstractContainerMenu container, int channel, int hoveringStorageSlot, double delta,
                                 boolean hasClickedOutside, boolean hasClickedInStorage, int hoveredContainerSlot) {
+        updateActiveSlot();
         this.activeChannel = channel;
 
         Optional<TerminalStorageSlotIngredient<T, M>> hoveringStorageSlotObject = getSlot(channel, hoveringStorageSlot);
@@ -1135,16 +1360,19 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
 
     @Override
     public int getActiveSlotId() {
+        updateActiveSlot();
         return this.activeSlotId;
     }
 
     @Override
     public int getActiveSlotQuantity() {
+        updateActiveSlot();
         return this.activeSlotQuantity;
     }
 
     @Override
     public void setActiveSlotQuantity(int quantity) {
+        updateActiveSlot();
         this.activeSlotQuantity = quantity;
         if (quantity == 0) {
             this.activeSlotId = -1;
@@ -1289,6 +1517,7 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
     public int dragIntoSlot(AbstractContainerMenu container, int channel, Slot slot, int quantity, boolean simulate) {
         if (!simulate) {
             // We temporarily set the activeSlotQuantity to a fixed value, and reset the old value afterwards.
+            updateActiveSlot();
             int oldActiveSlotId = this.activeSlotId;
             int activeSlotQuantityOld = this.activeSlotQuantity;
 
@@ -1363,5 +1592,15 @@ public class TerminalStorageTabIngredientComponentClient<T, M>
         }
 
     }
+
+    /**
+     * Crafting option outputs that have been filtered and sorted.
+     * @param settings The settings that were used for filtering and sorting,
+     *                 as determined by {@link #getIngredientsViewSettings(int)}.
+     * @param ingredients The filtered and sorted crafting option outputs.
+     * @param <T> The instance type.
+     */
+    protected record FilteredCraftingOptionIngredients<T>(List<Object> settings,
+                                                          List<InstanceWithMetadata<T>> ingredients) {}
 
 }
