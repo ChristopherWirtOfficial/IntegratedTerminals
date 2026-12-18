@@ -29,20 +29,26 @@ javac -proc:none --release 21 -g -encoding UTF-8 -Xlint:none @compile.args -d cl
     "$(cygpath -w "$main/client/gui/container/ContainerScreenTerminalStorageCraftingPlan.java")" \
     "$(cygpath -w "$main/client/gui/container/ContainerScreenTerminalStorage.java")" \
     "$(cygpath -w "$main/client/gui/container/SearchFieldState.java")" \
+    "$(cygpath -w "$main/modcompat/integratedcrafting/TerminalStorageTabIngredientCraftingHandlerCraftingNetwork.java")" \
+    "$(cygpath -w "$main/modcompat/integratedcrafting/SharedDependencyTree.java")" \
     "$(cygpath -w "$main/client/gui/container/component/GuiCraftingPlanFlat.java")"
 
 sed -E 's|^-cp "|-cp "tests;rigcls;classes;'"$junit"';|' cp.args > test.args
 javac -proc:none --release 21 -encoding UTF-8 -Xlint:none -nowarn @test.args -d tests \
     "$(cygpath -w "$test/core/terminalstorage/TestTerminalStorageIngredientViews.java")" \
     "$(cygpath -w "$test/client/gui/container/component/TestGuiCraftingPlanFlatChanges.java")" \
-    "$(cygpath -w "$test/client/gui/container/TestSearchFieldState.java")"
+    "$(cygpath -w "$test/client/gui/container/TestSearchFieldState.java")" \
+    "$(cygpath -w "$test/modcompat/integratedcrafting/TestSharedDependencyTree.java")" \
+    "$(cygpath -w "$test/modcompat/integratedcrafting/TestTerminalStorageTabIngredientCraftingHandlerCraftingNetwork.java")"
 javac -proc:none --release 21 -encoding UTF-8 -Xlint:none -nowarn @test.args -d rigcls \
     "$(cygpath -w "$here/rig/org/cyclops/integratedterminals/client/gui/container/component/PlanChangesRig.java")" 2>/dev/null
 echo "===== unit tests"
 java @test.args org.junit.runner.JUnitCore \
     org.cyclops.integratedterminals.core.terminalstorage.TestTerminalStorageIngredientViews \
     org.cyclops.integratedterminals.client.gui.container.component.TestGuiCraftingPlanFlatChanges \
-    org.cyclops.integratedterminals.client.gui.container.TestSearchFieldState | grep -E "^OK|^Tests run|^[0-9]+\)"
+    org.cyclops.integratedterminals.client.gui.container.TestSearchFieldState \
+    org.cyclops.integratedterminals.modcompat.integratedcrafting.TestSharedDependencyTree \
+    org.cyclops.integratedterminals.modcompat.integratedcrafting.TestTerminalStorageTabIngredientCraftingHandlerCraftingNetwork | grep -E "^OK|^Tests run|^[0-9]+\)"
 echo "===== plan changes on real item stacks"
 java @test.args org.cyclops.integratedterminals.client.gui.container.component.PlanChangesRig 2>&1 | grep -v WARN
 

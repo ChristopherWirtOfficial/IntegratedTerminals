@@ -14,6 +14,11 @@ terminal opens, with the search of last time selected so that typing replaces it
 focus, text, cursor and selection when the screen rebuilds itself. The screen rebuilds when a tab's
 first contents arrive (the item list, then the crafting recipes), which is when typing used to stop.
 
+Fourth change: the crafting job terminal builds each job once. A job split over several crafting
+interfaces is needed by every copy of the jobs above it, and the terminal used to repeat it once for every
+path to it, which grows exponentially with the depth of the chain and stalled the server for over a
+minute. A job reached again is now shown without its dependencies.
+
 Changed or added classes (everything else is byte-for-byte the official 1.11.3 jar):
   org/cyclops/integratedterminals/core/terminalstorage/TerminalStorageTabIngredientComponentClient*.class
   org/cyclops/integratedterminals/core/terminalstorage/TerminalStorageIngredientViews.class
@@ -22,6 +27,8 @@ Changed or added classes (everything else is byte-for-byte the official 1.11.3 j
   org/cyclops/integratedterminals/client/gui/container/component/GuiCraftingPlanFlat*.class
   org/cyclops/integratedterminals/client/gui/container/ContainerScreenTerminalStorage*.class
   org/cyclops/integratedterminals/client/gui/container/SearchFieldState.class
+  org/cyclops/integratedterminals/modcompat/integratedcrafting/TerminalStorageTabIngredientCraftingHandlerCraftingNetwork*.class
+  org/cyclops/integratedterminals/modcompat/integratedcrafting/SharedDependencyTree.class
 
 Source: https://github.com/CyclopsMC/IntegratedTerminals at tag 1.21.1-1.11.3 (MIT license), plus the
 changes on the pack/atm10-to-the-sky branch of the fork. To go back, restore the official jar.
