@@ -96,6 +96,8 @@ public class ContainerScreenTerminalStorage<L, C extends ContainerTerminalStorag
     private ButtonImage buttonSetDefaults;
     private int firstRow;
     private boolean initialized;
+    // If the search text was already selected for this screen, which is done once, when it opens.
+    private boolean searchSelectedOnOpen;
     protected final Set<Slot> terminalDragSplittingSlots = Sets.<Slot>newHashSet();
     protected boolean terminalDragSplitting;
     private int terminalDragMode;
@@ -153,6 +155,10 @@ public class ContainerScreenTerminalStorage<L, C extends ContainerTerminalStorag
             addWidget(this.scrollBar);
         }
 
+        // This screen is rebuilt when a tab's first contents arrive, when the tab changes and when the scale changes.
+        // The search field is made anew each time, so what it held is carried over:
+        // without this, typing stops working each time something finishes loading.
+        WidgetTextFieldExtended previousSearch = fieldSearch;
         fieldSearch = new WidgetTextFieldExtended(Minecraft.getInstance().font, leftPos + SEARCH_X,
                 topPos + SEARCH_Y, getSearchWidth() - 10, SEARCH_HEIGHT, Component.translatable("gui.cyclopscore.search"));
         fieldSearch.setMaxLength(50);
@@ -161,6 +167,12 @@ public class ContainerScreenTerminalStorage<L, C extends ContainerTerminalStorag
         fieldSearch.setCanLoseFocus(true);
         fieldSearch.setEditable(true);
         fieldSearch.setBordered(false);
+        if (previousSearch != null) {
+            SearchFieldState.of(previousSearch).applyTo(fieldSearch);
+        } else if (hasSearchField()) {
+            // A terminal opens ready to be typed in.
+            fieldSearch.setFocused(true);
+        }
 
         buttonSetDefaults = addRenderableWidget(new ButtonImage(this.leftPos + ITerminalStorageTabClient.DEFAULT_SLOT_OFFSET_X + (getGridXSize() / 2) + getPlayerInventoryOffsetX() + (9 * GuiHelpers.SLOT_SIZE / 2) + 27, this.topPos + getGridYSize() + getPlayerInventoryOffsetY() + 120, 15, 15,
                 Component.translatable("gui.integratedterminals.terminal_storage.setdefaults"),
@@ -227,8 +239,16 @@ public class ContainerScreenTerminalStorage<L, C extends ContainerTerminalStorag
             initialized = true;
             String filter = getSelectedClientTab().get().getInstanceFilter(getMenu().getSelectedChannel());
             if (filter != null && !"".equals(filter)) {
-                fieldSearch.setValue(filter);
+                // Only replace the text if it differs, as replacing it moves the cursor and drops the selection.
+                if (!filter.equals(fieldSearch.getValue())) {
+                    fieldSearch.setValue(filter);
+                }
                 getSelectedClientTab().get().setInstanceFilter(getMenu().getSelectedChannel(), filter); // Forces event to be sent
+            }
+            if (!searchSelectedOnOpen) {
+                // Select the search of last time once, so that typing replaces it.
+                searchSelectedOnOpen = true;
+                SearchFieldState.selectAll(fieldSearch);
             }
         }
     }
