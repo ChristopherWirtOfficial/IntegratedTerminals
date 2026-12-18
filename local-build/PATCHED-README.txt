@@ -19,6 +19,11 @@ interfaces is needed by every copy of the jobs above it, and the terminal used t
 path to it, which grows exponentially with the depth of the chain and stalled the server for over a
 minute. A job reached again is now shown without its dependencies.
 
+Fifth change: when the crafting plan of a request is too large to work out (the time limit in the patched
+Integrated Crafting jar, change 11 there), the plan screen says that it gave up, instead of failing without
+a word. This needs the patched Integrated Crafting jar: with the official one the game will not load
+this class.
+
 Changed or added classes (everything else is byte-for-byte the official 1.11.3 jar):
   org/cyclops/integratedterminals/core/terminalstorage/TerminalStorageTabIngredientComponentClient*.class
   org/cyclops/integratedterminals/core/terminalstorage/TerminalStorageIngredientViews.class

@@ -152,6 +152,22 @@ public class TerminalStorageTabIngredientCraftingHandlerCraftingNetwork
             return newCraftingPlanFailed(craftingNetwork, e, dependencyGraph);
         } catch (RecursiveCraftingRecipeException e) {
             return newCraftingPlanErrorRecursive(Lists.reverse(e.getRecipeStack()));
+        } catch (CraftingCalculationLimitException e) {
+            // Gave up: too large to work out. Say so, instead of showing nothing or a recursion.
+            TerminalCraftingPlanStatic<Integer> plan = new TerminalCraftingPlanStatic<>(
+                    0,
+                    Collections.emptyList(),
+                    CraftingHelpers.multiplyPrototypedIngredients(
+                            (List) IntegratedCraftingHelpers.getPrototypesFromIngredients(recipe.getOutput()), quantity),
+                    TerminalCraftingJobStatus.ERROR,
+                    0,
+                    Collections.emptyList(),
+                    Collections.emptyList(),
+                    TerminalCraftingPlanStatic.Label.ERROR,
+                    -1,
+                    -1, null);
+            plan.setError(e.getMessage());
+            return plan;
         }
     }
 
