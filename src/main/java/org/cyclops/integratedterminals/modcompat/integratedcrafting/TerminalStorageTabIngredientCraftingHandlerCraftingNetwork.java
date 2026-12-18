@@ -359,12 +359,41 @@ public class TerminalStorageTabIngredientCraftingHandlerCraftingNetwork
         if (craftingJob == null) {
             return newErroredCraftingJob();
         }
+        // A job needed by several others is built once, and referenced without its dependencies after that.
+        // See SharedDependencyTree for why.
+        return SharedDependencyTree.<CraftingJob, ITerminalCraftingPlan<Integer>>build(craftingJob,
+                CraftingJob::getId,
+                dependencyGraph::getDependencies,
+                (job, dependencies) -> newActiveCraftingJob(craftingNetwork, channel, job, dependencies),
+                TerminalStorageTabIngredientCraftingHandlerCraftingNetwork::withoutDependencies);
+    }
 
+    /**
+     * @param plan A plan.
+     * @return The same plan without the plans it depends on, to show a job again that was already shown in full.
+     */
+    protected static ITerminalCraftingPlan<Integer> withoutDependencies(ITerminalCraftingPlan<Integer> plan) {
+        return new TerminalCraftingPlanStatic<>(
+                plan.getId(),
+                Collections.emptyList(),
+                plan.getOutputs(),
+                plan.getStatus(),
+                plan.getCraftingQuantity(),
+                plan.getCraftingQuantityTotal(),
+                plan.getBufferedIngredients(),
+                plan.getLastMissingIngredients(),
+                TerminalCraftingPlanStatic.Label.RUNNING,
+                plan.getTickDuration(),
+                plan.getEstimatedTickDurationTotal(),
+                plan.getEstimatedTickDurationRemaining(),
+                plan.getChannel(),
+                plan.getInitiatorName());
+    }
+
+    protected static ITerminalCraftingPlan<Integer> newActiveCraftingJob(ICraftingNetwork craftingNetwork, int channel,
+                                                                         CraftingJob craftingJob,
+                                                                         List<ITerminalCraftingPlan<Integer>> dependencies) {
         List recipeOutputs = IntegratedCraftingHelpers.getPrototypesFromIngredients(craftingJob.getRecipe().getOutput());
-        List<ITerminalCraftingPlan<Integer>> dependencies = dependencyGraph.getDependencies(craftingJob)
-                .stream()
-                .map(subCraftingJob -> newActiveCraftingJob(craftingNetwork, channel, subCraftingJob, dependencyGraph))
-                .collect(Collectors.toList());
 
         int craftingJobId = craftingJob.getId();
         ICraftingInterface craftingInterface = craftingNetwork.getCraftingJobInterface(craftingJob.getChannel(), craftingJobId);
