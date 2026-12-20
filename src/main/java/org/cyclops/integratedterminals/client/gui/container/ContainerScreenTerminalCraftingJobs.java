@@ -19,18 +19,13 @@ import org.cyclops.cyclopscore.client.gui.container.ContainerScreenExtended;
 import org.cyclops.cyclopscore.helper.GuiHelpers;
 import org.cyclops.cyclopscore.helper.L10NHelpers;
 import org.cyclops.cyclopscore.helper.RenderHelpers;
-import org.cyclops.integrateddynamics.api.part.PartPos;
 import org.cyclops.integratedterminals.Capabilities;
-import org.cyclops.integratedterminals.IntegratedTerminals;
 import org.cyclops.integratedterminals.Reference;
 import org.cyclops.integratedterminals.api.terminalstorage.crafting.ITerminalCraftingPlanFlat;
 import org.cyclops.integratedterminals.client.gui.container.component.GuiCraftingPlan;
 import org.cyclops.integratedterminals.client.gui.container.component.GuiCraftingPlanProgressBar;
-import org.cyclops.integratedterminals.core.client.gui.CraftingJobGuiData;
 import org.cyclops.integratedterminals.core.terminalstorage.crafting.HandlerWrappedTerminalCraftingPlan;
 import org.cyclops.integratedterminals.inventory.container.ContainerTerminalCraftingJobs;
-import org.cyclops.integratedterminals.network.packet.CancelCraftingJobPacket;
-import org.cyclops.integratedterminals.network.packet.OpenCraftingJobsPlanGuiPacket;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -40,7 +35,7 @@ import java.util.Locale;
  * The crafting jobs overview gui.
  * @author rubensworks
  */
-public class ContainerScreenTerminalCraftingJobs extends ContainerScreenExtended<ContainerTerminalCraftingJobs> {
+public class ContainerScreenTerminalCraftingJobs<C extends ContainerTerminalCraftingJobs> extends ContainerScreenExtended<C> {
 
     public static int OUTPUT_SLOT_X = 8;
     public static int OUTPUT_SLOT_Y = 17;
@@ -57,7 +52,7 @@ public class ContainerScreenTerminalCraftingJobs extends ContainerScreenExtended
     private WidgetScrollBar scrollBar;
     private int firstRow;
 
-    public ContainerScreenTerminalCraftingJobs(ContainerTerminalCraftingJobs container, Inventory inventory, Component title) {
+    public ContainerScreenTerminalCraftingJobs(C container, Inventory inventory, Component title) {
         super(container, inventory, title);
         this.player = inventory.player;
     }
@@ -261,11 +256,7 @@ public class ContainerScreenTerminalCraftingJobs extends ContainerScreenExtended
     private void cancelCraftingJobs() {
         // Send packets to cancel crafting jobs
         for (HandlerWrappedTerminalCraftingPlan craftingJob : getMenu().getCraftingJobs()) {
-            PartPos center = getMenu().getTarget().get().getCenter();
-            CraftingJobGuiData data = new CraftingJobGuiData(center.getPos().getBlockPos(), center.getSide(),
-                    getMenu().getChannel(), craftingJob.getHandler(),
-                    craftingJob.getCraftingPlanFlat().getId());
-            IntegratedTerminals._instance.getPacketHandler().sendToServer(new CancelCraftingJobPacket(data));
+            getMenu().sendCancelJob(craftingJob);
         }
 
         // Close the gui
@@ -291,8 +282,7 @@ public class ContainerScreenTerminalCraftingJobs extends ContainerScreenExtended
     public boolean mouseClicked(double mouseX, double mouseY, int mouseButton) {
         HandlerWrappedTerminalCraftingPlan plan = getHoveredPlan(mouseX, mouseY);
         if (plan != null) {
-            PartPos pos = getMenu().getTarget().get().getCenter();
-            OpenCraftingJobsPlanGuiPacket.send(pos.getPos().getBlockPos(), pos.getSide(), getMenu().getChannel(), plan);
+            getMenu().sendOpenPlan(plan);
             return true;
         }
 

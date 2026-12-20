@@ -155,6 +155,7 @@
     "key.integratedterminals.terminal.craftinggrid.clearstorage": "Clear Crafting Grid into Storage",
     "key.integratedterminals.terminal.craftinggrid.balance": "Balance Crafting Grid",
     "key.integratedterminals.terminal.portable.open": "Open first Portable Storage Terminal",
+    "key.integratedterminals.terminal.crafting_job.portable.open": "Open first Portable Crafting Job Terminal",
 
     "_comment": "Advancements",
     "advancement.integratedterminals.menril_glass": "The Glass of Illumination",
@@ -181,6 +182,8 @@
     "item.integratedterminals.terminal_storage_portable.status.invalid_network": "The linked network could not be found",
     "item.integratedterminals.terminal_storage_portable.status.linked": "Linked to network",
     "item.integratedterminals.terminal_storage_portable.ender_upgraded": "Ender-upgraded",
+    "item.integratedterminals.terminal_crafting_job_portable": "Portable Crafting Job Terminal",
+    "item.integratedterminals.terminal_crafting_job_portable.info": "Manage and overview all crafting jobs in the linked network. Right click on Omni-Directional Connector to link.",
 
     "_comment": "Part types",
     "parttype.integratedterminals.terminal_storage": "Storage Terminal",

@@ -27,7 +27,7 @@ public class ContainerTerminalCraftingJobsPlanConfig extends GuiConfig<Container
     @OnlyIn(Dist.CLIENT)
     @Override
     public <U extends Screen & MenuAccess<ContainerTerminalCraftingJobsPlan>> MenuScreens.ScreenConstructor<ContainerTerminalCraftingJobsPlan, U> getScreenFactory() {
-        return new ScreenFactorySafe<>(ContainerScreenTerminalCraftingJobsPlan::new);
+        return new ScreenFactorySafe<ContainerTerminalCraftingJobsPlan, U, ContainerScreenTerminalCraftingJobsPlan<ContainerTerminalCraftingJobsPlan>>(ContainerScreenTerminalCraftingJobsPlan::new);
     }
 
 }

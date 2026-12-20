@@ -5,19 +5,24 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.MenuType;
 import org.cyclops.integrateddynamics.api.network.INetwork;
 import org.cyclops.integrateddynamics.api.part.IPartContainer;
+import org.cyclops.integrateddynamics.api.part.PartPos;
 import org.cyclops.integrateddynamics.api.part.PartTarget;
 import org.cyclops.integrateddynamics.core.helper.NetworkHelpers;
 import org.cyclops.integrateddynamics.core.helper.PartHelpers;
 import org.cyclops.integrateddynamics.core.inventory.container.ContainerMultipart;
 import org.cyclops.integrateddynamics.core.part.PartStateEmpty;
 import org.cyclops.integratedterminals.GeneralConfig;
+import org.cyclops.integratedterminals.IntegratedTerminals;
 import org.cyclops.integratedterminals.RegistryEntries;
 import org.cyclops.integratedterminals.api.terminalstorage.crafting.ITerminalCraftingPlan;
 import org.cyclops.integratedterminals.api.terminalstorage.crafting.ITerminalCraftingPlanFlat;
 import org.cyclops.integratedterminals.core.client.gui.CraftingJobGuiData;
 import org.cyclops.integratedterminals.core.part.PartTypeTerminal;
+import org.cyclops.integratedterminals.network.packet.CancelCraftingJobPacket;
+import org.cyclops.integratedterminals.network.packet.OpenCraftingJobsGuiPacket;
 import org.cyclops.integratedterminals.part.PartTypeTerminalCraftingJob;
 
 import java.util.List;
@@ -46,7 +51,14 @@ public class ContainerTerminalCraftingJobsPlan extends ContainerMultipart<PartTy
                                              PartTarget target, Optional<IPartContainer> partContainer,
                                              PartTypeTerminalCraftingJob partType,
                                              CraftingJobGuiData craftingJobGuiData) {
-        super(RegistryEntries.CONTAINER_PART_TERMINAL_CRAFTING_JOBS_PLAN.get(), id, playerInventory, new SimpleContainer(), Optional.of(target), partContainer, partType);
+        this(RegistryEntries.CONTAINER_PART_TERMINAL_CRAFTING_JOBS_PLAN.get(), id, playerInventory, Optional.of(target), partContainer, partType, craftingJobGuiData);
+    }
+
+    protected ContainerTerminalCraftingJobsPlan(MenuType<?> type, int id, Inventory playerInventory,
+                                                Optional<PartTarget> target, Optional<IPartContainer> partContainer,
+                                                PartTypeTerminalCraftingJob partType,
+                                                CraftingJobGuiData craftingJobGuiData) {
+        super(type, id, playerInventory, new SimpleContainer(), target, partContainer, partType);
 
         this.craftingJobGuiData = craftingJobGuiData;
         this.craftingPlan = Optional.empty();
@@ -66,6 +78,27 @@ public class ContainerTerminalCraftingJobsPlan extends ContainerMultipart<PartTy
 
     public Optional<ITerminalCraftingPlanFlat> getCraftingPlanFlat() {
         return craftingPlanFlat;
+    }
+
+    protected Optional<INetwork> getNetwork() {
+        return getTarget().map(target -> NetworkHelpers.getNetworkChecked(target.getCenter()));
+    }
+
+    /**
+     * Request the server to open the overview of all crafting jobs.
+     * This is called on the client.
+     */
+    public void sendOpenOverview() {
+        PartPos center = getTarget().get().getCenter();
+        OpenCraftingJobsGuiPacket.send(center.getPos().getBlockPos(), center.getSide());
+    }
+
+    /**
+     * Request the server to cancel the crafting job of this plan.
+     * This is called on the client.
+     */
+    public void sendCancelJob() {
+        IntegratedTerminals._instance.getPacketHandler().sendToServer(new CancelCraftingJobPacket(getCraftingJobGuiData()));
     }
 
     @Override
@@ -89,8 +122,7 @@ public class ContainerTerminalCraftingJobsPlan extends ContainerMultipart<PartTy
     }
 
     protected void updateCraftingPlan() {
-        getTarget().ifPresent(target -> {
-            INetwork network = NetworkHelpers.getNetworkChecked(target.getCenter());
+        getNetwork().ifPresent(network -> {
             this.craftingPlan = Optional.ofNullable(craftingJobGuiData.getHandler().getCraftingJob(network,
                     this.craftingJobGuiData.getChannel(), craftingJobGuiData.getCraftingJob()));
             if (this.craftingPlan.isPresent()) {

@@ -9,8 +9,6 @@ import org.cyclops.commoncapabilities.api.ingredient.IIngredientMatcher;
 import org.cyclops.commoncapabilities.api.ingredient.IPrototypedIngredient;
 import org.cyclops.commoncapabilities.api.ingredient.PrototypedIngredient;
 import org.cyclops.cyclopscore.client.gui.component.button.ButtonText;
-import org.cyclops.integrateddynamics.api.part.PartPos;
-import org.cyclops.integratedterminals.IntegratedTerminals;
 import org.cyclops.integratedterminals.api.terminalstorage.crafting.ITerminalCraftingPlan;
 import org.cyclops.integratedterminals.api.terminalstorage.crafting.ITerminalCraftingPlanFlat;
 import org.cyclops.integratedterminals.api.terminalstorage.crafting.TerminalCraftingPlanStatic;
@@ -20,8 +18,6 @@ import org.cyclops.integratedterminals.client.gui.container.component.GuiCraftin
 import org.cyclops.integratedterminals.client.gui.container.component.GuiCraftingPlanProgressBar;
 import org.cyclops.integratedterminals.client.gui.container.component.IGuiCraftingPlanView;
 import org.cyclops.integratedterminals.inventory.container.ContainerTerminalCraftingJobsPlan;
-import org.cyclops.integratedterminals.network.packet.CancelCraftingJobPacket;
-import org.cyclops.integratedterminals.network.packet.OpenCraftingJobsGuiPacket;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -31,7 +27,7 @@ import java.util.Map;
  * A gui for visualizing a live crafting plan.
  * @author rubensworks
  */
-public class ContainerScreenTerminalCraftingJobsPlan extends ContainerScreenTerminalCraftingPlanBase<ContainerTerminalCraftingJobsPlan> {
+public class ContainerScreenTerminalCraftingJobsPlan<C extends ContainerTerminalCraftingJobsPlan> extends ContainerScreenTerminalCraftingPlanBase<C> {
 
     private static final int PROGRESS_BAR_SPACING = 6;
 
@@ -56,7 +52,7 @@ public class ContainerScreenTerminalCraftingJobsPlan extends ContainerScreenTerm
     // Outputs are only what is left to craft, so the last non-empty outputs per job id are kept for the completed plan
     private final Map<Object, List<IPrototypedIngredient<?, ?>>> knownOutputs = Maps.newHashMap();
 
-    public ContainerScreenTerminalCraftingJobsPlan(ContainerTerminalCraftingJobsPlan container, Inventory inventory, Component title) {
+    public ContainerScreenTerminalCraftingJobsPlan(C container, Inventory inventory, Component title) {
         super(container, inventory, title);
     }
 
@@ -220,14 +216,12 @@ public class ContainerScreenTerminalCraftingJobsPlan extends ContainerScreenTerm
     }
 
     private void returnToOverview() {
-        PartPos center = getMenu().getTarget().get().getCenter();
-        OpenCraftingJobsGuiPacket.send(center.getPos().getBlockPos(), center.getSide());
+        getMenu().sendOpenOverview();
     }
 
     private void cancelCraftingJob() {
         // Send packet to cancel crafting job
-        IntegratedTerminals._instance.getPacketHandler().sendToServer(
-                new CancelCraftingJobPacket(getMenu().getCraftingJobGuiData()));
+        getMenu().sendCancelJob();
 
         // Return to overview
         returnToOverview();

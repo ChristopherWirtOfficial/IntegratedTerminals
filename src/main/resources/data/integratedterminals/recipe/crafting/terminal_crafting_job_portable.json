@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "CPC"
+  ],
+  "key": {
+    "P": {
+      "item": "integratedterminals:part_terminal_crafting_job"
+    },
+    "C": {
+      "item": "integrateddynamics:crystalized_menril_chunk"
+    }
+  },
+  "result": {
+    "id": "integratedterminals:terminal_crafting_job_portable"
+  }
+}

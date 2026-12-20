@@ -35,6 +35,9 @@ import org.cyclops.integratedterminals.core.terminalstorage.crafting.TerminalSto
 import org.cyclops.integratedterminals.core.terminalstorage.location.TerminalStorageLocationRegistry;
 import org.cyclops.integratedterminals.core.terminalstorage.location.TerminalStorageLocations;
 import org.cyclops.integratedterminals.inventory.container.*;
+import org.cyclops.integratedterminals.inventory.container.ContainerTerminalCraftingJobsItemConfig;
+import org.cyclops.integratedterminals.inventory.container.ContainerTerminalCraftingJobsPlanItemConfig;
+import org.cyclops.integratedterminals.item.ItemTerminalCraftingJobPortableConfig;
 import org.cyclops.integratedterminals.item.ItemTerminalStoragePortableConfig;
 import org.cyclops.integratedterminals.modcompat.integratedcrafting.IntegratedCraftingModCompat;
 import org.cyclops.integratedterminals.part.PartTypes;
@@ -113,9 +116,12 @@ public class IntegratedTerminals extends ModBaseVersionable<IntegratedTerminals>
         configHandler.addConfigurable(new BlockChorusGlassConfig());
 
         configHandler.addConfigurable(new ItemTerminalStoragePortableConfig());
+        configHandler.addConfigurable(new ItemTerminalCraftingJobPortableConfig());
 
         configHandler.addConfigurable(new ContainerTerminalCraftingJobsConfig());
         configHandler.addConfigurable(new ContainerTerminalCraftingJobsPlanConfig());
+        configHandler.addConfigurable(new ContainerTerminalCraftingJobsItemConfig());
+        configHandler.addConfigurable(new ContainerTerminalCraftingJobsPlanItemConfig());
         configHandler.addConfigurable(new ContainerTerminalStoragePartConfig());
         configHandler.addConfigurable(new ContainerTerminalStorageCraftingOptionAmountPartConfig());
         configHandler.addConfigurable(new ContainerTerminalStorageCraftingPlanPartConfig());

@@ -45,6 +45,9 @@ public class CommonProxy extends CommonProxyComponent {
         packetHandler.register(OpenCraftingJobsPlanGuiPacket.ID, OpenCraftingJobsPlanGuiPacket.CODEC);
         packetHandler.register(OpenCraftingJobsGuiPacket.ID, OpenCraftingJobsGuiPacket.CODEC);
         packetHandler.register(CancelCraftingJobPacket.ID, CancelCraftingJobPacket.CODEC);
+        packetHandler.register(OpenCraftingJobsPlanItemGuiPacket.ID, OpenCraftingJobsPlanItemGuiPacket.CODEC);
+        packetHandler.register(OpenCraftingJobsItemGuiPacket.ID, OpenCraftingJobsItemGuiPacket.CODEC);
+        packetHandler.register(CancelCraftingJobItemPacket.ID, CancelCraftingJobItemPacket.CODEC);
         packetHandler.register(CraftingJobFinishedToastPacket.ID, CraftingJobFinishedToastPacket.CODEC);
 
         IntegratedDynamics.clog("Registered packet handler.");

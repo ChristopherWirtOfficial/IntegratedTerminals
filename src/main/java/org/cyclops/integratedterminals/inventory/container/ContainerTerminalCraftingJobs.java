@@ -8,22 +8,28 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.world.inventory.MenuType;
 import java.util.Optional;
 import org.cyclops.integrateddynamics.api.network.INetwork;
 import org.cyclops.integrateddynamics.api.network.IPositionedAddonsNetwork;
 import org.cyclops.integrateddynamics.api.part.IPartContainer;
+import org.cyclops.integrateddynamics.api.part.PartPos;
 import org.cyclops.integrateddynamics.api.part.PartTarget;
 import org.cyclops.integrateddynamics.core.helper.NetworkHelpers;
 import org.cyclops.integrateddynamics.core.helper.PartHelpers;
 import org.cyclops.integrateddynamics.core.inventory.container.ContainerMultipart;
 import org.cyclops.integrateddynamics.core.part.PartStateEmpty;
 import org.cyclops.integratedterminals.GeneralConfig;
+import org.cyclops.integratedterminals.IntegratedTerminals;
 import org.cyclops.integratedterminals.RegistryEntries;
 import org.cyclops.integratedterminals.api.terminalstorage.crafting.ITerminalCraftingPlan;
 import org.cyclops.integratedterminals.api.terminalstorage.crafting.ITerminalStorageTabIngredientCraftingHandler;
+import org.cyclops.integratedterminals.core.client.gui.CraftingJobGuiData;
 import org.cyclops.integratedterminals.core.part.PartTypeTerminal;
 import org.cyclops.integratedterminals.core.terminalstorage.crafting.HandlerWrappedTerminalCraftingPlan;
 import org.cyclops.integratedterminals.core.terminalstorage.crafting.TerminalStorageTabIngredientCraftingHandlers;
+import org.cyclops.integratedterminals.network.packet.CancelCraftingJobPacket;
+import org.cyclops.integratedterminals.network.packet.OpenCraftingJobsPlanGuiPacket;
 import org.cyclops.integratedterminals.part.PartTypeTerminalCraftingJob;
 
 import java.util.List;
@@ -47,7 +53,13 @@ public class ContainerTerminalCraftingJobs extends ContainerMultipart<PartTypeTe
     public ContainerTerminalCraftingJobs(int id, Inventory playerInventory,
                                          PartTarget target, Optional<IPartContainer> partContainer,
                                          PartTypeTerminalCraftingJob partType) {
-        super(RegistryEntries.CONTAINER_PART_TERMINAL_CRAFTING_JOBS.get(), id, playerInventory, new SimpleContainer(), Optional.of(target), partContainer, partType);
+        this(RegistryEntries.CONTAINER_PART_TERMINAL_CRAFTING_JOBS.get(), id, playerInventory, Optional.of(target), partContainer, partType);
+    }
+
+    protected ContainerTerminalCraftingJobs(MenuType<?> type, int id, Inventory playerInventory,
+                                            Optional<PartTarget> target, Optional<IPartContainer> partContainer,
+                                            PartTypeTerminalCraftingJob partType) {
+        super(type, id, playerInventory, new SimpleContainer(), target, partContainer, partType);
 
         this.network = getTarget()
                 .map(t -> NetworkHelpers.getNetwork(t.getCenter()))
@@ -72,6 +84,28 @@ public class ContainerTerminalCraftingJobs extends ContainerMultipart<PartTypeTe
 
     public List<HandlerWrappedTerminalCraftingPlan> getCraftingJobs() {
         return craftingJobs;
+    }
+
+    /**
+     * Request the server to open the gui for the given crafting plan.
+     * This is called on the client.
+     * @param craftingPlan A crafting plan.
+     */
+    public void sendOpenPlan(HandlerWrappedTerminalCraftingPlan craftingPlan) {
+        PartPos center = getTarget().get().getCenter();
+        OpenCraftingJobsPlanGuiPacket.send(center.getPos().getBlockPos(), center.getSide(), getChannel(), craftingPlan);
+    }
+
+    /**
+     * Request the server to cancel the job of the given crafting plan.
+     * This is called on the client.
+     * @param craftingPlan A crafting plan.
+     */
+    public void sendCancelJob(HandlerWrappedTerminalCraftingPlan craftingPlan) {
+        PartPos center = getTarget().get().getCenter();
+        CraftingJobGuiData data = new CraftingJobGuiData(center.getPos().getBlockPos(), center.getSide(),
+                getChannel(), craftingPlan.getHandler(), craftingPlan.getCraftingPlanFlat().getId());
+        IntegratedTerminals._instance.getPacketHandler().sendToServer(new CancelCraftingJobPacket(data));
     }
 
     @Override

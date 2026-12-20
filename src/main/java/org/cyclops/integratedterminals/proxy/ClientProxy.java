@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.item.Item;
 import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
@@ -19,9 +20,13 @@ import org.cyclops.integratedterminals.client.gui.tooltip.ClientCraftingOptionIn
 import org.cyclops.integratedterminals.client.gui.tooltip.ClientCraftingOptionMachinesTooltip;
 import org.cyclops.integratedterminals.client.gui.tooltip.CraftingOptionIngredientsTooltip;
 import org.cyclops.integratedterminals.client.gui.tooltip.CraftingOptionMachinesTooltip;
+import org.cyclops.integratedterminals.item.ItemTerminalCraftingJobPortable;
 import org.cyclops.integratedterminals.item.ItemTerminalStoragePortable;
+import org.cyclops.integratedterminals.network.packet.OpenCraftingJobsItemGuiPacket;
 import org.cyclops.integratedterminals.network.packet.TerminalStorageIngredientItemOpenGenericPacket;
 import org.lwjgl.glfw.GLFW;
+
+import java.util.function.Consumer;
 
 /**
  * Proxy for the client side.
@@ -58,6 +63,11 @@ public class ClientProxy extends ClientProxyComponent {
             KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_C,
             KEYBINDING_CATEGORY_NAME);
 
+    public static final KeyMapping TERMINAL_CRAFTING_JOB_PORTABLE_OPEN = new KeyMapping(
+            "key." + Reference.MOD_ID + ".terminal.crafting_job.portable.open",
+            KeyConflictContext.IN_GAME, InputConstants.UNKNOWN,
+            KEYBINDING_CATEGORY_NAME);
+
     public ClientProxy() {
         super(new CommonProxy());
 
@@ -82,21 +92,26 @@ public class ClientProxy extends ClientProxyComponent {
         event.register(TERMINAL_CRAFTINGGRID_CLEARSTORAGE);
         event.register(TERMINAL_CRAFTINGGRID_BALANCE);
         event.register(TERMINAL_STORAGE_PORTABLE_OPEN);
+        event.register(TERMINAL_CRAFTING_JOB_PORTABLE_OPEN);
 
-        keyRegistry.addKeyHandler(TERMINAL_STORAGE_PORTABLE_OPEN, (kb) -> {
-            LocalPlayer player = Minecraft.getInstance().player;
-            ItemLocation found = null;
-            PlayerExtendedInventoryIterator it = new PlayerExtendedInventoryIterator(player);
-            while (it.hasNext() && found == null) {
-                ItemLocation pair = it.nextIndexed();
-                if (pair.getItemStack(player).getItem() instanceof ItemTerminalStoragePortable) {
-                    found = pair;
-                }
-            }
-            if(found != null) {
-                TerminalStorageIngredientItemOpenGenericPacket.send(found);
-            }
-        });
+        keyRegistry.addKeyHandler(TERMINAL_STORAGE_PORTABLE_OPEN,
+                (kb) -> sendForFirstItem(ItemTerminalStoragePortable.class, TerminalStorageIngredientItemOpenGenericPacket::send));
+        keyRegistry.addKeyHandler(TERMINAL_CRAFTING_JOB_PORTABLE_OPEN,
+                (kb) -> sendForFirstItem(ItemTerminalCraftingJobPortable.class, OpenCraftingJobsItemGuiPacket::send));
     }
 
+    /**
+     * Send the location of the first item of the given type in the player's inventory, if there is one.
+     */
+    private static void sendForFirstItem(Class<? extends Item> itemClass, Consumer<ItemLocation> sender) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        PlayerExtendedInventoryIterator it = new PlayerExtendedInventoryIterator(player);
+        while (it.hasNext()) {
+            ItemLocation itemLocation = it.nextIndexed();
+            if (itemClass.isInstance(itemLocation.getItemStack(player).getItem())) {
+                sender.accept(itemLocation);
+                return;
+            }
+        }
+    }
 }

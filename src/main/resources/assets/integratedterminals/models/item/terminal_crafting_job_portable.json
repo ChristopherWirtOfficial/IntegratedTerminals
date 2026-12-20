@@ -1,0 +1,6 @@
+{
+  "parent": "cyclopscore:item/flat",
+  "textures": {
+    "layer0": "integratedterminals:item/terminal_crafting_job_portable"
+  }
+}
