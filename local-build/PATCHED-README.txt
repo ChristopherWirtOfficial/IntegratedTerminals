@@ -24,6 +24,14 @@ Integrated Crafting jar, change 11 there), the plan screen says that it gave up,
 a word. This needs the patched Integrated Crafting jar: with the official one the game will not load
 this class.
 
+Sixth change, a new item: the Portable Crafting Job Terminal. Crafted like the portable storage terminal, from a
+crafting job terminal between two crystalized menril chunks, and linked the same way, by right-clicking an
+omni-directional connector. It opens the crafting job terminal's list of jobs from anywhere, with the job plans,
+cancelling one job and cancelling all. It only finds its network through connectors in loaded chunks, and the
+screen closes with a message when the network goes away. A key opens the first one in the inventory; it has
+no key by default. The two job screens now ask their menu how to reach the server, so the same screens serve
+the part and the item, and the code both portable terminals share moved into ItemTerminalPortable.
+
 Changed or added classes (everything else is byte-for-byte the official 1.11.3 jar):
   org/cyclops/integratedterminals/core/terminalstorage/TerminalStorageTabIngredientComponentClient*.class
   org/cyclops/integratedterminals/core/terminalstorage/TerminalStorageIngredientViews.class
@@ -34,6 +42,14 @@ Changed or added classes (everything else is byte-for-byte the official 1.11.3 j
   org/cyclops/integratedterminals/client/gui/container/SearchFieldState.class
   org/cyclops/integratedterminals/modcompat/integratedcrafting/TerminalStorageTabIngredientCraftingHandlerCraftingNetwork*.class
   org/cyclops/integratedterminals/modcompat/integratedcrafting/SharedDependencyTree.class
+  org/cyclops/integratedterminals/IntegratedTerminals.class, RegistryEntries.class, proxy/ClientProxy.class, proxy/CommonProxy.class
+  org/cyclops/integratedterminals/core/client/gui/CraftingJobGuiData.class
+  org/cyclops/integratedterminals/client/gui/container/ContainerScreenTerminalCraftingJobs*.class
+  org/cyclops/integratedterminals/inventory/container/ContainerTerminalCraftingJobs*.class
+  org/cyclops/integratedterminals/item/ItemTerminalPortable.class, ItemTerminalStoragePortable.class, ItemTerminalCraftingJobPortable*.class
+  org/cyclops/integratedterminals/network/packet/OpenCraftingJobsItemGuiPacket.class, OpenCraftingJobsPlanItemGuiPacket*.class,
+    CancelCraftingJobItemPacket.class, OpenCraftingJobsPlanGuiPacket.class
+  and the files of the new item: its texture, model, recipe, the English names, and the block atlas list.
 
 Source: https://github.com/CyclopsMC/IntegratedTerminals at tag 1.21.1-1.11.3 (MIT license), plus the
 changes on the pack/atm10-to-the-sky branch of the fork. To go back, restore the official jar.
